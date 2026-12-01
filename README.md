@@ -68,36 +68,18 @@ The Codex CLI and VS Code extension share MCP configuration on the same Codex ho
 
 ### 4. Verify the setup
 
-| Check          | What to look for                                                                                                                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Registration   | Run `codex mcp list`. Check that `github-devtools` is enabled and the command and absolute path match step 3. This reads configuration only.                                                                        |
-| Connection     | In a fresh interactive CLI session, use `/mcp` to inspect the active server and check for startup errors. Codex can defer startup until the first call, so a successful live response also confirms the connection. |
-| Tool discovery | In the session, check that the server exposes `get_repo_info`, `list_issues` and `draft_issue`.                                                                                                                     |
-| Invocation     | Run the prompts below and check the tool activity and returned data for each call.                                                                                                                                  |
+| Check          | What to look for                                                                                                                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Registration   | Run `codex mcp list`. Check that `github-devtools` is enabled and the command and absolute path match step 3. This reads configuration only.                                                                                      |
+| Connection     | In a fresh interactive CLI session (run `codex`), use `/mcp` to inspect the active server and check for startup errors. Codex can defer startup until the first call, so a successful live response also confirms the connection. |
+| Tool discovery | In the session, check that the server exposes `get_repo_info`, `list_issues` and `draft_issue`.                                                                                                                                   |
+| Invocation     | Run the prompts below and check the tool activity and returned data for each call.                                                                                                                                                |
 
 #### Smoke-test prompts
 
 - Use the `github-devtools` MCP tool `get_repo_info` for `cli/cli` and show the default branch and primary language.
 - Use the `github-devtools` MCP tool `list_issues` for `cli/cli` with state `open` and limit 3. Show the returned issue numbers and titles.
 - Use the `github-devtools` MCP tool `draft_issue` for `cli/cli` with title “Improve Windows setup docs”, description “Clarify PATH setup” and acceptance criterion “Document the required executables”. Show the Markdown and the value of `created`. Expect `created: false`.
-
-#### Inspect CLI JSON events
-
-From the clone, run the following in PowerShell with a signed-in Codex CLI. Substitute either read prompt to check that call as well. See the [Codex non-interactive mode guide](https://learn.chatgpt.com/docs/non-interactive-mode) and [CLI reference](https://learn.chatgpt.com/docs/cli/reference).
-
-```powershell
-$prompt = 'Use the github-devtools MCP tool draft_issue for cli/cli with title "Improve Windows setup docs", description "Clarify PATH setup" and acceptance criterion "Document the required executables". Show the returned value of created.'
-$prompt | codex exec --json - |
-  ForEach-Object { ConvertFrom-Json -InputObject $_ } |
-  Where-Object {
-    $_.type -eq 'item.completed' -and
-    $_.item.type -eq 'mcp_tool_call' -and
-    $_.item.server -eq 'github-devtools'
-  } |
-  ConvertTo-Json -Depth 20
-```
-
-For a direct MCP call, check `item.tool`, `item.arguments` and the returned `item.result`. Look for `item.status` of `completed` and the expected data, such as `created: false` in the draft result. A matching event with status `failed` indicates a failed call. A final assistant message alone does not prove invocation. Some Codex versions may omit standalone call events for MCP calls nested in Code Mode. If the filter returns nothing, inspect the unfiltered stream for errors and check the tool activity in an interactive session. [Codex event schema](https://github.com/openai/codex/blob/main/sdk/typescript/src/items.ts) · [Upstream Code Mode event report](https://github.com/openai/codex/issues/55926)
 
 ## Troubleshooting
 
