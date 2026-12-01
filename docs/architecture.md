@@ -5,4 +5,6 @@
 3. The subprocess layer starts a native GitHub CLI executable and bounds runtime and output. The error layer maps failures to fixed messages and the protocol layer uses MCP tool error results.
 4. The draft service transforms validated inputs into Markdown. It has no GitHub dependency and performs no I/O.
 
-Using GitHub CLI delegates authentication and API compatibility to an existing local tool. Each read starts a process and depends on the local executable, a GitHub login and network access. Stdio keeps deployment local and lets Codex manage the process lifetime.
+The build compiles `src/index.ts` to `dist/index.js`. Codex launches that entry point with Node and manages the stdio process lifetime. See the [Windows setup guide](../README.md#set-up-on-windows-with-powershell) for registration and verification.
+
+Each read launches GitHub CLI and depends on the local executable, a GitHub login and network access. GitHub CLI handles authentication and API compatibility.
