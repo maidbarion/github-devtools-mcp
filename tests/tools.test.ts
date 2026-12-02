@@ -5,8 +5,11 @@ import { AppError } from '../src/errors/app-error.js';
 import { createServer } from '../src/server.js';
 import { createWriteService } from '../src/services/write-service.js';
 import { parseWritePolicy } from '../src/schemas/writes.js';
+import { createGhClient } from '../src/github/gh-client.js';
+import { createWorkflowService } from '../src/services/workflow-service.js';
 
 const github = { getRepoInfo: vi.fn(), listIssues: vi.fn() };
+const run = vi.fn<typeof import('../src/process/run-command.js').runCommand>();
 const repo = 'octocat/hello-world';
 let client: Client;
 let server: ReturnType<typeof serveStdio>;
@@ -16,7 +19,12 @@ beforeEach(async () => {
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   server = serveStdio(
-    () => createServer(github, createWriteService(parseWritePolicy({}))),
+    () =>
+      createServer(
+        github,
+        createWriteService(parseWritePolicy({})),
+        createWorkflowService(createGhClient(run), github),
+      ),
     {
       transport: serverTransport,
     },
@@ -30,14 +38,18 @@ afterEach(async () => {
   await server.close();
 });
 
-it('discovers all seven tools and preserves the original read-only annotations', async () => {
+it('discovers all eleven tools and marks the read tools read-only', async () => {
   const { tools } = await client.listTools();
   expect(tools.map(({ name }) => name).sort()).toEqual([
     'create_issue',
     'create_pull_request',
     'draft_issue',
+    'get_pull_request',
     'get_repo_info',
+    'get_repository_health',
+    'investigate_workflow_failure',
     'list_issues',
+    'list_workflow_runs',
     'prepare_issue_creation',
     'prepare_pull_request_creation',
   ]);
@@ -46,7 +58,15 @@ it('discovers all seven tools and preserves the original read-only annotations',
       .filter(({ annotations }) => annotations?.readOnlyHint)
       .map(({ name }) => name)
       .sort(),
-  ).toEqual(['draft_issue', 'get_repo_info', 'list_issues']);
+  ).toEqual([
+    'draft_issue',
+    'get_pull_request',
+    'get_repo_info',
+    'get_repository_health',
+    'investigate_workflow_failure',
+    'list_issues',
+    'list_workflow_runs',
+  ]);
 });
 
 it('publishes strict execute schemas and blocks valid writes by default', async () => {
@@ -72,6 +92,13 @@ it('publishes strict execute schemas and blocks valid writes by default', async 
 
 it.each([
   ['get_repo_info', { repo: '--help' }],
+  ['get_pull_request', { repo, number: 0 }],
+  ['get_pull_request', { repo, number: 1.5 }],
+  ['list_workflow_runs', { repo, limit: 21 }],
+  ['list_workflow_runs', { repo, status: '--help' }],
+  ['list_workflow_runs', { repo, branch: 'refs/heads/main' }],
+  ['investigate_workflow_failure', { repo, runId: '12' }],
+  ['get_repository_health', { repo: 'other.example/owner/repo' }],
   ['list_issues', { repo, limit: 101 }],
   ['list_issues', { repo, limit: 1.5 }],
   ['list_issues', { repo, state: 'pending' }],
@@ -91,6 +118,26 @@ it.each([
   expect(result.isError).toBe(true);
   expect(github.getRepoInfo).not.toHaveBeenCalled();
   expect(github.listIssues).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+});
+
+it('invokes the read-only workflow list over MCP with the default limit', async () => {
+  run.mockResolvedValueOnce('[]');
+  const result = await client.callTool({
+    name: 'list_workflow_runs',
+    arguments: { repo },
+  });
+  expect(result.structuredContent).toEqual({ repo, runs: [] });
+  expect(run).toHaveBeenCalledExactlyOnceWith([
+    'run',
+    'list',
+    '--repo',
+    'github.com/' + repo,
+    '--limit',
+    '10',
+    '--json',
+    'databaseId,workflowName,name,headBranch,status,conclusion,createdAt,url',
+  ]);
 });
 
 it('returns structured drafts without calling either GitHub operation', async () => {

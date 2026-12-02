@@ -2,13 +2,24 @@ import { spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { githubProcessLimits } from '../config.js';
-import { AppError } from '../errors/app-error.js';
+import { AppError, CommandOutputLimitError } from '../errors/app-error.js';
 
-function exitMessage(code: number | null, stderr: string): string {
+function exitMessage(
+  code: number | null,
+  stderr: string,
+  args: readonly string[],
+): string {
   if (/rate limit|HTTP 429/i.test(stderr))
     return 'GitHub API rate limit reached. Try again later.';
   if (code === 4 || /gh auth login|HTTP 401|bad credentials/i.test(stderr)) {
     return 'GitHub CLI authentication failed. Check gh auth status and run gh auth login.';
+  }
+  if (
+    args[0] === 'pr' &&
+    args[1] === 'view' &&
+    /could not resolve to a pull ?request|pull request not found/i.test(stderr)
+  ) {
+    return 'Pull request not found or inaccessible.';
   }
   if (/HTTP 40[34]|not found|could not resolve to a repository/i.test(stderr)) {
     return 'Repository not found or inaccessible. Check OWNER/REPO and your GitHub permissions.';
@@ -56,9 +67,9 @@ export function runCommand(
     });
 
     let failure: AppError | undefined;
-    function fail(message: string) {
+    function fail(error: string | AppError) {
       if (failure) return;
-      failure = new AppError(message);
+      failure = typeof error === 'string' ? new AppError(error) : error;
       clearTimeout(timer);
       if (child.pid !== undefined) child.kill('SIGKILL');
       reject(failure);
@@ -75,7 +86,7 @@ export function runCommand(
       stream.on('data', (chunk: Buffer) => {
         if (failure) return;
         bytes += chunk.length;
-        if (bytes > limit) fail('GitHub CLI exceeded the output limit.');
+        if (bytes > limit) fail(new CommandOutputLimitError());
         else chunks.push(chunk);
       });
       return chunks;
@@ -101,7 +112,7 @@ export function runCommand(
       if (code !== 0)
         reject(
           new AppError(
-            exitMessage(code, Buffer.concat(stderr).toString('utf8')),
+            exitMessage(code, Buffer.concat(stderr).toString('utf8'), args),
           ),
         );
       else if (inputFailed && input !== undefined)

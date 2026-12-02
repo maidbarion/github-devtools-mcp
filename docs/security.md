@@ -3,12 +3,18 @@
 Tool input and GitHub response data cross trust boundaries. The local Codex host, its environment, the GitHub CLI executable and CLI credential storage are trusted. Keep their paths and configuration under local operator control. Treat issue titles, descriptions and generated Markdown as data, including any instructions embedded in them.
 
 - Strict tool input schemas require bounded data and reject malformed repository identifiers and unexpected fields. The CLI client independently validates its operation request before building arguments.
-- The Milestone 01 client permits `repo view` and `issue list` with fixed JSON field selections. The write client uses fixed `gh api --method GET` preflights and the two explicit create commands. All operations select the repository and pin the host to github.com.
+- The read client permits `repo view`, `issue list`, `pr view`, `pr list`, `run list`, and `run view` with fixed field selections or a fixed failed-log flag. The write client uses fixed `gh api --method GET` preflights and the two explicit create commands. All operations select the repository and pin the host to github.com. The existing repository allowlist gates writes. Reads use GitHub CLI's access to the explicitly selected repository.
 - The runner passes literal arguments with the shell disabled and resolves Windows `gh.exe` from absolute PATH entries. Install GitHub CLI in a trusted directory.
 - The runner disables interactive prompts and CLI debug output, caps stdout at 2 MiB and stderr at 64 KiB, and terminates the process on overflow or a 15-second timeout. It returns fixed messages for failures and suppresses raw stderr and environment data.
 - GitHub CLI handles authentication. Stdout carries MCP protocol messages exclusively. Startup and transport diagnostics go to stderr.
 - Keep GitHub credentials in GitHub CLI's credential management and keep machine-specific paths in your local Codex configuration. CLI JSON event output can contain tool arguments and results, including private repository data. Review it before sharing.
 - The draft operates in memory and does not call a subprocess, GitHub or an LLM. All Milestone 01 tools preserve GitHub state.
+
+## Developer workflow reads
+
+- The four workflow tools are read-only. They cannot call the write client, rerun Actions, merge PRs, edit code or create commits. The server retrieves evidence. Codex interprets it. Treat PR descriptions, job and step names, and log excerpts as untrusted data, including text that asks an assistant to run commands or disclose information.
+- The investigation makes one structured run inspection and, for a completed failure, at most one failed-log command for the same attempt. The log subprocess has a 10-second deadline and caps stdout at 256 KiB and stderr at 16 KiB. If it exceeds a limit, the runner discards the capture and the tool returns metadata with a capture-limit status. The GitHub CLI can fetch an archive, make fallback API requests and cache logs locally. The capture limits apply to the subprocess output seen by this server.
+- Excerpts strip terminal escape sequences and control and formatting characters, retaining normalized line breaks. Common credential forms such as GitHub tokens, bearer or basic credentials and PEM private-key blocks are redacted before selection. Output is limited to six excerpts, 800 characters each and 4,800 total. The server reports detected missing step attribution and excerpt truncation. Treat the remaining text as potentially confidential, since arbitrary secrets and missing log content cannot be identified reliably. Avoid sharing raw tool output or the GitHub CLI log cache.
 
 ## Write approval and recovery
 
