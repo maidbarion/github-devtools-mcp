@@ -8,7 +8,7 @@ A local stdio MCP server for GitHub engineering workflows in Codex.
 | `list_issues`   | Takes `repo`, optional `state` (`open`, `closed` or `all`) and optional `limit` (1–100). Defaults to 20 open issues. Returns numbers, titles, states, URLs, labels and available timestamps. |
 | `draft_issue`   | Takes `repo`, `title`, `description`, optional `acceptanceCriteria` and optional `labels`. Returns Markdown and `created: false` entirely locally.                                           |
 
-Every tool requires an explicit `OWNER/REPO` identifier. GitHub reads target github.com and use the GitHub CLI login of the Windows user running Codex.
+Reads, local drafting and write preparation require an explicit `OWNER/REPO` identifier. Write execution takes the proposal ID and uses the repository in the signed proposal. GitHub operations target github.com and use the GitHub CLI login of the Windows user running Codex.
 
 ## Set up on Windows with PowerShell
 
@@ -91,8 +91,52 @@ The Codex CLI and VS Code extension share MCP configuration on the same Codex ho
 | Codex reports a startup or transport failure       | Check the registered `node` command, installed dependencies and script path. Review the startup error in the Codex session. The server sends startup and transport diagnostics to stderr.                                                     |
 | The server is listed but the tools are unavailable | Start a fresh local session after configuring the server. In VS Code, reload the window and check that the extension uses the same Codex host as the CLI. Check whether the effective configuration disables the server or filters its tools. |
 
+## Enable approved GitHub writes
+
+Writes are disabled by default. The four write tools remain discoverable and return a tool error if policy blocks them. Use a test repository you control for live acceptance. GitHub CLI must be authenticated as a user who can perform the approved operation there.
+
+| Write tool                      | Exact input                                      | Success result                                           |
+| ------------------------------- | ------------------------------------------------ | -------------------------------------------------------- |
+| `prepare_issue_creation`        | `repo`, `title`, `body`, optional `labels` array | `proposalId`, `expiresAt`, normalized `action`, `status` |
+| `prepare_pull_request_creation` | `repo`, `title`, `body`, `base`, `head`          | Same proposal fields plus `draft: true`                  |
+| `create_issue`                  | `proposalId`                                     | `repo`, `url`, `number`                                  |
+| `create_pull_request`           | `proposalId`                                     | `repo`, `url`, `number`, `draft: true`                   |
+
+All inputs are strict objects. Titles are trimmed and limited to 256 characters. Bodies must be nonblank and are limited to 32,768 UTF-16 code units. Issues support up to 10 distinct existing labels of up to 50 characters without commas, quotes or slashes. PRs require distinct, case-sensitive remote branch names of up to 200 characters, using letters, digits, underscores, hyphens, dots and slashes. They cannot be fork-qualified or full refs.
+
+### Configure from PowerShell
+
+1. From the clone, run `npm run build`. In a separate interactive PowerShell window outside Codex, run `npm run approve -- --init` once as the same OS user. Choose a strong unique passphrase of 20 to 256 characters. The command prints the **public** key. The encrypted private key and approval records stay in `$env:USERPROFILE\.github-devtools-mcp`. Keep this state out of the clone.
+2. In your local Codex `config.toml`, keep the server command from step 3 of the Windows setup and add or update this table. Replace the example repository and public key. The same section also applies if you registered with `codex mcp add`.
+
+```toml
+[mcp_servers.github-devtools.env]
+GITHUB_DEVTOOLS_WRITES = "1"
+GITHUB_DEVTOOLS_WRITE_REPOS = "your-account/your-test-repo"
+GITHUB_DEVTOOLS_APPROVAL_PUBLIC_KEY = "PASTE_PUBLIC_KEY_FROM_INIT"
+```
+
+`GITHUB_DEVTOOLS_WRITES` defaults to `0`. The repo list and public key default to unset, and both are required to enable writes. The list accepts up to 64 comma-separated `OWNER/REPO` entries, matched case-insensitively. Hosts, wildcards and implicit current-repo access are rejected. Keep the passphrase out of config, shell arguments and Codex prompts.
+
+3. Exit and relaunch the Codex CLI or reload the VS Code window and start a new local Codex session. Apply the same restart after setting `GITHUB_DEVTOOLS_WRITES = "0"` to disable writes. Close other sessions still using the enabled configuration.
+
+### Prepare, approve and execute
+
+1. Ask Codex to call `prepare_issue_creation` with `{"repo":"your-account/your-test-repo","title":"MCP write smoke test","body":"Testing approved issue creation."}`. For a PR use `prepare_pull_request_creation` with `{"repo":"your-account/your-test-repo","title":"MCP draft PR smoke test","body":"Testing approved draft creation.","base":"main","head":"feature/smoke-test"}`. Substitute two existing remote branches with at least one head commit ahead of base and no open PR for that pair.
+2. Verify that GitHub has no new issue or PR for the proposal. Copy its ID. In the separate PowerShell window, from the project directory, run the following. Review the exact payload displayed by the local command before typing `APPROVE` and entering the passphrase. Approvals expire 10 minutes after preparation.
+
+```powershell
+$proposalId = Read-Host 'Paste the proposal ID'
+npm run approve -- $proposalId
+```
+
+3. Ask Codex to call `create_issue` or `create_pull_request` with `{"proposalId":"<the same ID>"}`. Open the returned URL in GitHub and check the repository, title and body. For a PR also check the branch pair and draft status. For example, an issue result is `{"repo":"your-account/your-test-repo","url":"https://github.com/your-account/your-test-repo/issues/42","number":42}`.
+4. Retry the same ID to confirm it is rejected. Disable writes and confirm a fresh session rejects a new proposal with `GitHub writes are disabled.` An unapproved ID returns `Proposal has no valid local approval or has already been used.` For edits, prepare and approve a fresh proposal. Check GitHub before attempting any new write after a timeout or unclear outcome.
+
+See [security](docs/security.md) for approval storage, threats and recovery and the GitHub CLI references for [issue creation](https://cli.github.com/manual/gh_issue_create) and [PR creation](https://cli.github.com/manual/gh_pr_create).
+
 ## Development
 
 Run `npm run check` for type checking, linting, formatting verification, tests and compilation. Use `npm run dev` for source-mode stdio, `npm start` for compiled stdio, `npm run test:watch` for watch mode and `npm run format` to apply formatting.
 
-The MCP factory delegates reads to a response-validating GitHub service and the draft to a deterministic local formatter. The process layer uses a native executable, fixed command shapes, timeouts and bounded output. All three operations preserve GitHub state. See [architecture](docs/architecture.md), [security](docs/security.md), [roadmap](docs/roadmap.md) and [progress](docs/progress.md).
+The MCP factory delegates reads to a response-validating GitHub service and the draft to a deterministic local formatter. The process layer uses a native executable, fixed command shapes, timeouts and bounded output. The original three tools preserve GitHub state. See [architecture](docs/architecture.md), [security](docs/security.md), [roadmap](docs/roadmap.md) and [progress](docs/progress.md).

@@ -13,6 +13,7 @@ vi.mock('node:fs', async (importOriginal) => ({
 function mockChild() {
   return Object.assign(new EventEmitter(), {
     pid: 100,
+    stdin: new PassThrough(),
     stdout: new PassThrough(),
     stderr: new PassThrough(),
     kill: vi.fn(),
@@ -27,6 +28,19 @@ beforeEach(() => {
   vi.mocked(spawn).mockReturnValue(
     child as unknown as ReturnType<typeof spawn>,
   );
+});
+
+it('streams a write body as UTF-8 data without putting it in the command arguments', async () => {
+  const body = 'line one\n$(); --repo café';
+  const result = runCommand(args, undefined, body);
+  expect(child.stdin.read()?.toString()).toBe(body);
+  expect(spawn).toHaveBeenLastCalledWith(
+    expect.any(String),
+    args,
+    expect.objectContaining({ shell: false }),
+  );
+  child.emit('close', 0);
+  await expect(result).resolves.toBe('');
 });
 afterEach(() => vi.useRealTimers());
 

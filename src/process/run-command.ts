@@ -22,6 +22,7 @@ function exitMessage(code: number | null, stderr: string): string {
 export function runCommand(
   args: readonly string[],
   limits = githubProcessLimits,
+  input?: string,
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const executable =
@@ -42,12 +43,13 @@ export function runCommand(
     const child = spawn(executable, [...args], {
       shell: false,
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['pipe', 'pipe', 'pipe'],
       env: {
         ...process.env,
         GH_HOST: 'github.com',
         GH_DEBUG: '',
         GH_PROMPT_DISABLED: '1',
+        GH_FORCE_TTY: '',
         GH_NO_UPDATE_NOTIFIER: '1',
         GH_NO_EXTENSION_UPDATE_NOTIFIER: '1',
       },
@@ -89,6 +91,10 @@ export function runCommand(
           : 'GitHub CLI could not start. Check the executable and its permissions.',
       );
     });
+    let inputFailed = false;
+    child.stdin.on('error', () => {
+      inputFailed = true;
+    });
     child.once('close', (code) => {
       clearTimeout(timer);
       if (failure) return;
@@ -98,8 +104,11 @@ export function runCommand(
             exitMessage(code, Buffer.concat(stderr).toString('utf8')),
           ),
         );
+      else if (inputFailed && input !== undefined)
+        reject(new AppError('GitHub CLI could not receive the request body.'));
       else resolve(Buffer.concat(stdout).toString('utf8'));
     });
+    child.stdin.end(input, 'utf8');
   }).catch((error: unknown) => {
     if (error instanceof AppError) throw error;
     throw new AppError(

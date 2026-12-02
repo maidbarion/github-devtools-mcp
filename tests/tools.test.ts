@@ -3,6 +3,8 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppError } from '../src/errors/app-error.js';
 import { createServer } from '../src/server.js';
+import { createWriteService } from '../src/services/write-service.js';
+import { parseWritePolicy } from '../src/schemas/writes.js';
 
 const github = { getRepoInfo: vi.fn(), listIssues: vi.fn() };
 const repo = 'octocat/hello-world';
@@ -13,9 +15,12 @@ beforeEach(async () => {
   vi.resetAllMocks();
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
-  server = serveStdio(() => createServer(github), {
-    transport: serverTransport,
-  });
+  server = serveStdio(
+    () => createServer(github, createWriteService(parseWritePolicy({}))),
+    {
+      transport: serverTransport,
+    },
+  );
   client = new Client({ name: 'test-client', version: '1.0.0' });
   await client.connect(clientTransport);
 });
@@ -25,16 +30,44 @@ afterEach(async () => {
   await server.close();
 });
 
-it('registers all three tools with read-only annotations', async () => {
+it('discovers all seven tools and preserves the original read-only annotations', async () => {
   const { tools } = await client.listTools();
   expect(tools.map(({ name }) => name).sort()).toEqual([
+    'create_issue',
+    'create_pull_request',
     'draft_issue',
     'get_repo_info',
     'list_issues',
+    'prepare_issue_creation',
+    'prepare_pull_request_creation',
   ]);
-  expect(tools.every(({ annotations }) => annotations?.readOnlyHint)).toBe(
-    true,
-  );
+  expect(
+    tools
+      .filter(({ annotations }) => annotations?.readOnlyHint)
+      .map(({ name }) => name)
+      .sort(),
+  ).toEqual(['draft_issue', 'get_repo_info', 'list_issues']);
+});
+
+it('publishes strict execute schemas and blocks valid writes by default', async () => {
+  const valid = { repo, title: 'Example', body: 'Example body' };
+  const result = await client.callTool({
+    name: 'prepare_issue_creation',
+    arguments: valid,
+  });
+  expect(result).toMatchObject({
+    isError: true,
+    content: [{ type: 'text', text: 'GitHub writes are disabled.' }],
+  });
+  const { tools } = await client.listTools();
+  expect(
+    tools.find(({ name }) => name === 'create_issue')?.inputSchema,
+  ).toMatchObject({ additionalProperties: false, required: ['proposalId'] });
+  const bad = await client.callTool({
+    name: 'prepare_pull_request_creation',
+    arguments: { ...valid, base: 'main', head: 'fork:branch' },
+  });
+  expect(bad.isError).toBe(true);
 });
 
 it.each([

@@ -1,12 +1,13 @@
 {
   "name": "github-devtools-mcp",
   "version": "1.0.0",
-  "description": "Read-only GitHub engineering tools for Model Context Protocol hosts",
+  "description": "GitHub engineering tools with locally approved writes for Model Context Protocol hosts",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
+    "approve": "node dist/approve.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

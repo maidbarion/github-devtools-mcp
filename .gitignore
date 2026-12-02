@@ -6,5 +6,10 @@ coverage/
 *.local
 *.pem
 *.key
+.github-devtools-mcp/
+*.pending
+*.approval
+*.used
+prepare.lock/
 secrets/
 *.log
