@@ -81,6 +81,16 @@ The Codex CLI and VS Code extension share MCP configuration on the same Codex ho
 - Use the `github-devtools` MCP tool `list_issues` for `cli/cli` with state `open` and limit 3. Show the returned issue numbers and titles.
 - Use the `github-devtools` MCP tool `draft_issue` for `cli/cli` with title “Improve Windows setup docs”, description “Clarify PATH setup” and acceptance criterion “Document the required executables”. Show the Markdown and the value of `created`. Expect `created: false`.
 
+## Create an issue with local approval
+
+With Milestone 02, issue creation requires writes to be enabled for the target repository and a local approval key to be configured. In Codex, start with a prompt like this.
+
+> Prepare an issue for `your-account/your-repo` titled “Clarify Windows setup”. Include a description and acceptance criteria for documenting the required executables. Show me the proposed issue and proposal ID.
+
+Codex uses `prepare_issue_creation` to stage the issue locally. In a separate PowerShell window, run `npm run approve -- <proposal-id>` from the project directory, replacing `<proposal-id>` with the returned ID. Review the repository, title and body before typing `APPROVE` and entering your passphrase in that window.
+
+After signing, tell Codex “Use `create_issue` with proposal ID `<proposal-id>` and return the issue URL.” The approval is single-use and expires ten minutes after preparation. If you want to edit the issue, prepare and approve a fresh proposal.
+
 ## Troubleshooting
 
 | Symptom                                            | Check                                                                                                                                                                                                                                         |
