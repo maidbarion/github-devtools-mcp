@@ -6,56 +6,141 @@ You describe the task and name the repository. Codex selects the appropriate MCP
 
 ## Set up on Windows with PowerShell
 
+This project runs a local Model Context Protocol (MCP) server. Codex starts it with Node.js and calls its tools when you ask for GitHub information or an approved write.
+
 ### 1. Install and sign in
 
-Install [Git for Windows](https://git-scm.com/install/windows), [Node.js 26 with npm](https://nodejs.org/en/download), [GitHub CLI](https://cli.github.com/), and the [Codex CLI](https://learn.chatgpt.com/docs/codex/cli). If you use VS Code, install the Codex extension as well. Keep `node` and the native `gh.exe` on the PATH inherited by Codex.
+Install [Git for Windows](https://git-scm.com/install/windows), [Node.js 26 LTS with npm](https://nodejs.org/en/download), [GitHub CLI](https://cli.github.com/), and the [Codex CLI](https://learn.chatgpt.com/docs/codex/cli). If you use VS Code, install the [Codex extension](https://learn.chatgpt.com/docs/ide). Use an up-to-date **26.x LTS** release. The project's `package.json` requires `>=26 <27`. [Node.js 26 LTS release](https://nodejs.org/en/blog/release/v26.13.0)
 
-Open PowerShell under the same Windows account you use for Codex. Check your GitHub CLI login. If you need to sign in, run `gh auth login --hostname github.com`, then check again.
+Open PowerShell under the same Windows account you use for Codex. Verify Node's version and your GitHub CLI login. If you need to sign in, run `gh auth login --hostname github.com`, then check again. Keep `node` and the native `gh.exe` on the PATH inherited by Codex.
 
 ```powershell
+node --version
 gh auth status --hostname github.com
 ```
 
-GitHub reads and writes use this GitHub CLI account and require network access to github.com. Local issue drafting works without a GitHub login.
+GitHub reads and writes use this GitHub CLI account and need network access to github.com. Local issue drafting works without a GitHub login.
 
-### 2. Clone, build, and register
+### 2. Clone and build
 
 ```powershell
 git clone https://github.com/maidbarion/github-devtools-mcp.git
 Set-Location .\github-devtools-mcp
 npm ci
 npm run build
-$serverPath = (Resolve-Path .\dist\index.js -ErrorAction Stop).Path
-codex mcp add github-devtools -- node "$serverPath"
-codex mcp list
+Test-Path -LiteralPath .\dist\index.js -PathType Leaf
+$serverPath = (Resolve-Path -LiteralPath .\dist\index.js -ErrorAction Stop).Path
 ```
 
-Look for `github-devtools` and the absolute path to `dist/index.js` in the listing. Keep the clone and its dependencies at that path. Codex starts the server when needed.
+`Test-Path` should print `True`. Keep the clone and installed dependencies at the registered path. Codex starts the server when needed.
 
-<details>
-<summary>Manual registration in config.toml</summary>
+### 3. Register the server
 
-Use your local `config.toml`, normally at `$env:USERPROFILE\.codex\config.toml` or in the directory set by `$env:CODEX_HOME`. Add or update the server entry using the absolute path resolved above. Use forward slashes in the TOML path.
+Choose **CLI registration** or **manual registration**. Both configure the same `github-devtools` server. Start with read-only access unless you need to create issues or draft PRs.
+
+**CLI registration.** For a new entry, run this in the same PowerShell window. The server defaults to disabled GitHub writes when `GITHUB_DEVTOOLS_WRITES` is unset.
+
+```powershell
+codex mcp add github-devtools -- node "$serverPath"
+```
+
+**Manual registration or updates.** Open the user-level Codex configuration file. `CODEX_HOME` specifies the directory containing `config.toml` when it is set for the Codex host. On a standard Windows setup the file is `$env:USERPROFILE\.codex\config.toml`. In VS Code you can also use the Codex sidebar gear, then **Codex Settings → Open config.toml**. If the CLI and extension use different hosts or if a project configuration overrides the server, check the settings for the session you actually use. [Codex configuration layers](https://learn.chatgpt.com/docs/config-file/config-basic) · [Codex environment variables](https://learn.chatgpt.com/docs/config-file/environment-variables) · [Codex IDE settings](https://learn.chatgpt.com/docs/ide/settings)
+
+From PowerShell, resolve the user config path and open it in VS Code. The `code` command requires VS Code on PATH.
+
+```powershell
+$codexConfigDir = if ($env:CODEX_HOME) {
+    $env:CODEX_HOME
+} else {
+    Join-Path $env:USERPROFILE '.codex'
+}
+$codexConfig = Join-Path $codexConfigDir 'config.toml'
+$codexConfig
+code "$codexConfig"
+```
+
+In TOML, a bracketed line starts a section, called a table. Use **one** of the configurations below. If `github-devtools` already exists, edit its existing server table and its `.env` table in place. Add either table only if it is missing. Leave unrelated settings in the file. Both configurations use the same table names, so pasting both creates duplicates.
+
+Replace `C:/path/to/github-devtools-mcp/dist/index.js` with the actual absolute build path. Use forward slashes in the quoted TOML path even on Windows. To print the path in that form, run `$serverPath.Replace('\', '/')` after building.
+
+#### Configuration A — Read-only
 
 ```toml
 [mcp_servers.github-devtools]
 command = "node"
 args = ["C:/path/to/github-devtools-mcp/dist/index.js"]
+startup_timeout_sec = 15
+tool_timeout_sec = 60
+enabled = true
+
+[mcp_servers.github-devtools.env]
+GITHUB_DEVTOOLS_WRITES = "0"
 ```
 
-</details>
+If switching back from write-enabled mode, set `GITHUB_DEVTOOLS_WRITES = "0"` and remove the write repository and public key entries from this server's `.env` table. Close sessions that still use the old configuration.
 
-### 3. Open Codex and try a prompt
+Write tools may still appear in the tool list in read-only mode. The server rejects their use while writes are disabled.
 
-For the terminal, start a fresh session with `codex` and sign in if prompted. For VS Code, press **Ctrl+Shift+P**, run **Developer: Reload Window**, and start a new local Codex session. The CLI and extension share MCP configuration when they use the same Codex host. [Official Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+#### Configuration B — Write-enabled
 
-Try either prompt in Codex.
+First [generate an approval key](#enable-approved-github-writes). Replace the example repository with a test repository you control and paste the **public key** printed by the approval command.
 
-> What’s the default branch and primary language of `cli/cli`? Show me three open issues with their numbers and titles.
+```toml
+[mcp_servers.github-devtools]
+command = "node"
+args = ["C:/path/to/github-devtools-mcp/dist/index.js"]
+startup_timeout_sec = 15
+tool_timeout_sec = 60
+enabled = true
 
-> Draft an issue for `cli/cli` titled “Clarify Windows setup.” Ask for the docs to explain how to add GitHub CLI to PATH. Include an acceptance criterion to list the required executables. Show me the draft without publishing it.
+[mcp_servers.github-devtools.env]
+GITHUB_DEVTOOLS_WRITES = "1"
+GITHUB_DEVTOOLS_WRITE_REPOS = "your-account/your-test-repo"
+GITHUB_DEVTOOLS_APPROVAL_PUBLIC_KEY = "PASTE_PUBLIC_KEY_FROM_INIT"
+```
 
-The first prompt checks GitHub connectivity. The second returns Markdown with `created: false`. If the tools are unavailable, see [troubleshooting](#troubleshooting).
+#### What the settings do
+
+| Property                              | Required?                 | Purpose                                                                                                                                                                         |
+| ------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command`                             | Yes                       | Tells Codex to launch `node` from PATH.                                                                                                                                         |
+| `args`                                | Yes for this server       | Passes the absolute path to the built `dist/index.js` as one argument.                                                                                                          |
+| `startup_timeout_sec`                 | Optional                  | Seconds Codex waits for startup. The example allows 15 seconds. Codex defaults to 10.                                                                                           |
+| `tool_timeout_sec`                    | Optional                  | Seconds Codex waits for a tool call. The example uses Codex's 60-second default. The server has separate limits for individual GitHub CLI subprocesses.                         |
+| `enabled`                             | Optional                  | Enables this server registration. Codex defaults to `true`. This setting leaves write policy to the server.                                                                     |
+| `env`                                 | Optional for reads        | Sets environment variables for this server process. Use strings for the entries below.                                                                                          |
+| `GITHUB_DEVTOOLS_WRITES`              | Required to enable writes | Set `"1"` to enable approved writes or `"0"` to disable them. Omitted means disabled.                                                                                           |
+| `GITHUB_DEVTOOLS_WRITE_REPOS`         | Required for writes       | Up to 64 comma-separated `OWNER/REPO` entries, matched case-insensitively. Hosts, wildcards, and implicit current-repo selection are rejected. The allowlist applies to writes. |
+| `GITHUB_DEVTOOLS_APPROVAL_PUBLIC_KEY` | Required for writes       | The public verification key printed by the approval CLI.                                                                                                                        |
+| `tools.<tool>.approval_mode`          | Optional                  | Sets [Codex confirmation](#optional-codex-tool-confirmation) for one named tool.                                                                                                |
+
+[Official Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+
+#### Optional Codex tool confirmation
+
+To ask for an additional Codex confirmation before either create tool runs, add these sections to the same file, or edit them if they already exist.
+
+```toml
+[mcp_servers.github-devtools.tools.create_issue]
+approval_mode = "prompt"
+
+[mcp_servers.github-devtools.tools.create_pull_request]
+approval_mode = "prompt"
+```
+
+`"prompt"` requests client-level confirmation. `"approve"` automatically approves that client-level tool permission request. The server still requires a valid, single-use local signature for each write in either mode. This setup requires no changes to global sandbox or approval policies or unrelated project trust settings. [Codex configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference) · [Codex approval implementation](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/mcp_tool_call.rs#L2784-L2796)
+
+### 4. Verify registration and tool execution
+
+1. Run `codex mcp list` from PowerShell. Look for `github-devtools` with the expected command and build path. This lists registrations. It does not call a tool.
+2. Exit any old Codex CLI session, launch `codex`, and sign in if prompted. In that fresh interactive session, enter `/mcp` to inspect the server and its advertised tools. In VS Code, save the configuration, press **Ctrl+Shift+P**, run **Developer: Reload Window**, and start a fresh **local** Codex session. The CLI and extension share MCP configuration when they use the same Codex host. [Official Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+3. Run both smoke tests and inspect the tool call in Codex. A successful local draft checks server execution. A successful repository lookup also checks GitHub access. If Codex reports that the tool is unavailable, check [troubleshooting](#troubleshooting).
+
+> Use the GitHub DevTools MCP tool to draft an issue for `cli/cli` titled “Clarify Windows setup.” Ask for instructions on adding GitHub CLI to PATH. Show the draft and whether it was created. If the MCP tool is unavailable, tell me without using another tool.
+
+> Use the GitHub DevTools MCP tools to show the default branch of `cli/cli` and list three open issues. If the MCP tools are unavailable, tell me without running GitHub CLI directly or using another tool.
+
+The draft should return Markdown with `created: false`. Neither prompt creates a GitHub resource.
 
 ## Inspect pull requests and CI
 
@@ -75,28 +160,17 @@ PR descriptions are capped at 4,096 characters and the returned check list at 30
 
 ## Enable approved GitHub writes
 
-This setup is optional and only needed once per local key and Codex configuration. Writes are disabled by default. For your first live run, choose a test repository you control and confirm your GitHub CLI account can create issues or draft PRs there.
+Writes are disabled by default. To enable them, choose a test repository you control and confirm your GitHub CLI account can create issues or draft PRs there.
 
-1. In a **separate interactive PowerShell window outside Codex**, open the built clone and initialize your approval key.
+1. In a **separate interactive PowerShell window outside Codex**, open the built clone and run the following once to generate an approval key pair.
 
    ```powershell
    npm run approve -- --init
    ```
 
-   Choose a strong, unique passphrase of 20 to 256 characters. The command prints the **public key**. The encrypted private key and approval records stay in `$env:USERPROFILE\.github-devtools-mcp`. Keep this state out of the clone. Keep the passphrase out of configuration, shell arguments, and Codex prompts.
+   Choose a strong, unique passphrase of 20 to 256 characters. The command prints the **public key** for Codex configuration. The server uses that key to verify approvals. The **private key** signs approvals and stays encrypted in `$env:USERPROFILE\.github-devtools-mcp`, alongside local approval records. Keep the private key, approval records, and passphrase out of the clone. Keep the passphrase out of configuration, shell arguments, and Codex prompts.
 
-2. Add or update this table in your local `config.toml`, keeping the server registration. Replace the example repository and paste the public key printed by the approval command.
-
-   ```toml
-   [mcp_servers.github-devtools.env]
-   GITHUB_DEVTOOLS_WRITES = "1"
-   GITHUB_DEVTOOLS_WRITE_REPOS = "your-account/your-test-repo"
-   GITHUB_DEVTOOLS_APPROVAL_PUBLIC_KEY = "PASTE_PUBLIC_KEY_FROM_INIT"
-   ```
-
-   Enabling writes requires both the public key and an explicit allowlist. Use up to 64 comma-separated `OWNER/REPO` entries. Matching is case-insensitive. Hosts, wildcards, and implicit current-repository access are rejected.
-
-3. Exit and relaunch the Codex CLI, or reload the VS Code window and start a new local Codex session. To disable writes, set `GITHUB_DEVTOOLS_WRITES = "0"` and close any sessions still using the enabled configuration before starting a fresh one.
+2. Update the existing server entry using [Configuration B](#configuration-b--write-enabled). Save it and follow the [verification steps](#4-verify-registration-and-tool-execution) in a fresh session.
 
 ## Everyday usage
 
@@ -146,12 +220,17 @@ For manual acceptance in a test repository, confirm on GitHub that preparation a
 
 ## Troubleshooting
 
-| Symptom                                  | What to check                                                                                                                                                                                                                                                                                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PowerShell cannot find a command         | Run `Get-Command git,node,npm,gh.exe,codex`. Open a fresh PowerShell window and fully restart VS Code after changing PATH.                                                                                                                                                                                         |
-| Codex lists the server but cannot use it | `codex mcp list` confirms registration. In a fresh interactive CLI session, use `/mcp` to inspect the connection. In VS Code, reload the window and check that it uses the same local Codex host. If the clone moved, rebuild and update the absolute script path. Startup and transport diagnostics go to stderr. |
-| GitHub access fails                      | Check GitHub CLI login, network access, and permissions on the named repository. A successful local draft checks only the local server.                                                                                                                                                                            |
-| Codex rejects a write                    | Check that writes are enabled in the current session, the repository is allowlisted, and the exact proposal ID is signed, unexpired, and unused.                                                                                                                                                                   |
+| Symptom                                                   | What to check                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PowerShell cannot find a command                          | Run `Get-Command git,node,npm,gh.exe,codex`. Install missing programs, open a fresh PowerShell window, and fully restart VS Code after changing PATH.                                                                                                                                |
+| Node starts but cannot find the server script             | From the clone, run `npm ci` and `npm run build`, then check `Test-Path -LiteralPath .\dist\index.js -PathType Leaf`. Update `args` to the actual absolute path to that file. Use forward slashes in TOML.                                                                           |
+| Codex reports a duplicate TOML table or key               | Edit the existing `[mcp_servers.github-devtools]`, `.env`, or named tool table in place. Keep one declaration of each table and key in the file. Choose either Configuration A or B.                                                                                                 |
+| Registration is listed but the tools are missing or stale | Rebuild if needed and check `/mcp` in a fresh interactive CLI session. In VS Code, reload the window, then start a fresh local session on the same host. Check which config file the host loads and confirm `enabled = true`. Server startup and transport diagnostics go to stderr. |
+| Reads fail while local drafting succeeds                  | Check `gh auth status --hostname github.com`, network access, and permissions on the named repository.                                                                                                                                                                               |
+| GitHub writes are disabled                                | Set `GITHUB_DEVTOOLS_WRITES = "1"` only if you intend to enable writes. Save the file and start a fresh Codex session.                                                                                                                                                               |
+| Repository is outside the allowlist                       | Set `GITHUB_DEVTOOLS_WRITE_REPOS` to the exact `OWNER/REPO` or a comma-separated list. Confirm that the proposal names one of those repositories.                                                                                                                                    |
+| Public key is missing, invalid, or does not match         | Paste the public key printed by initialization for the private key used to approve. Keep the private key and passphrase in the local approval workflow. Restart Codex after updating the public key.                                                                                 |
+| Approval is rejected                                      | Use the same proposal ID when signing and executing, and use the matching create action. Prepare and approve a fresh proposal if it expired after 10 minutes, was already used, or the payload changed. If creation may have been dispatched, check GitHub before retrying.          |
 
 Keep GitHub credentials in GitHub CLI’s credential management and its configuration directory private. Review Codex CLI JSON event output before sharing it, since it can contain tool arguments and private repository data. Use a trusted GitHub CLI installation and keep local approval files and Codex configuration under your control. [Security model](docs/security.md)
 
@@ -183,14 +262,4 @@ For developers integrating directly with the MCP server, the examples below show
 
 Run `npm run check` for type checking, lint, formatting verification, tests, and compilation. The test suite uses mocks for GitHub writes. See [architecture](docs/architecture.md), [security](docs/security.md), [roadmap](docs/roadmap.md), and [progress](docs/progress.md).
 
-To verify the developer workflows live on Windows, run the following from the clone. If the server is already registered for this clone, keep the existing registration and just rebuild. Open a fresh Codex session after the build.
-
-```powershell
-gh auth status --hostname github.com
-npm ci
-npm run build
-$serverPath = (Resolve-Path .\dist\index.js -ErrorAction Stop).Path
-codex mcp list
-```
-
-If the server is missing, run `codex mcp add github-devtools -- node "$serverPath"`. Then run `codex`, use `/mcp` in the interactive session, and try the [four read-only prompts](#inspect-pull-requests-and-ci). In VS Code, reload the window and start a fresh local Codex session. Compare the responses with GitHub, including a failed run with available logs and a successful, pending, or cancelled run. The local test results and live acceptance status are recorded in [progress](docs/progress.md).
+For live developer-workflow checks, follow the [setup verification](#4-verify-registration-and-tool-execution) and then try the [four read-only prompts](#inspect-pull-requests-and-ci). Ask Codex to use GitHub DevTools MCP and report if a tool is unavailable. Compare the results with GitHub, including a failed run with available logs and a successful, pending, or cancelled run. See the [acceptance record](docs/progress.md) for what has been verified.
