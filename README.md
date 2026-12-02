@@ -1,34 +1,24 @@
 # GitHub DevTools MCP
 
-A local stdio MCP server for GitHub engineering workflows in Codex.
+Work with GitHub from Codex using plain English. Ask about a repository, scan open issues, draft an issue locally, or prepare an issue or draft pull request to publish after you approve it.
 
-| Tool            | Inputs and result                                                                                                                                                                            |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_repo_info` | Takes `repo` and returns repository identity, description, URL, visibility, privacy, default branch, primary language and archived status.                                                   |
-| `list_issues`   | Takes `repo`, optional `state` (`open`, `closed` or `all`) and optional `limit` (1–100). Defaults to 20 open issues. Returns numbers, titles, states, URLs, labels and available timestamps. |
-| `draft_issue`   | Takes `repo`, `title`, `description`, optional `acceptanceCriteria` and optional `labels`. Returns Markdown and `created: false` entirely locally.                                           |
-
-Reads, local drafting and write preparation require an explicit `OWNER/REPO` identifier. Write execution takes the proposal ID and uses the repository in the signed proposal. GitHub operations target github.com and use the GitHub CLI login of the Windows user running Codex.
+You describe the task and name the repository. Codex selects the appropriate MCP tool and constructs its parameters from your request. You can start with the examples below and leave tool names and JSON to the [Tool Reference](#tool-reference).
 
 ## Set up on Windows with PowerShell
 
-### 1. Install prerequisites
+### 1. Install and sign in
 
-Install [Git for Windows](https://git-scm.com/install/windows), [Node.js 26 with npm](https://nodejs.org/en/download), and [GitHub CLI](https://cli.github.com/). Keep `node` and `gh.exe` on the PATH inherited by Codex. Install the [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) to use the registration and verification commands below. With npm, install it using `npm install -g @openai/codex`.
+Install [Git for Windows](https://git-scm.com/install/windows), [Node.js 26 with npm](https://nodejs.org/en/download), [GitHub CLI](https://cli.github.com/), and the [Codex CLI](https://learn.chatgpt.com/docs/codex/cli). If you use VS Code, install the Codex extension as well. Keep `node` and the native `gh.exe` on the PATH inherited by Codex.
 
-Open a new PowerShell window and check the executables.
+Open PowerShell under the same Windows account you use for Codex. Check your GitHub CLI login. If you need to sign in, run `gh auth login --hostname github.com`, then check again.
 
 ```powershell
-git --version
-node --version
-npm --version
-gh --version
-codex --version
+gh auth status --hostname github.com
 ```
 
-Use the same Windows account for Codex and GitHub CLI. Run `gh auth status --hostname github.com`. If sign-in is needed, run `gh auth login --hostname github.com` and check status again. GitHub reads require network access and working GitHub CLI authentication. The draft tool runs locally.
+GitHub reads and writes use this GitHub CLI account and require network access to github.com. Local issue drafting works without a GitHub login.
 
-### 2. Clone and build
+### 2. Clone, build, and register
 
 ```powershell
 git clone https://github.com/maidbarion/github-devtools-mcp.git
@@ -36,27 +26,16 @@ Set-Location .\github-devtools-mcp
 npm ci
 npm run build
 $serverPath = (Resolve-Path .\dist\index.js -ErrorAction Stop).Path
-```
-
-The build uses `src` as its source root and `dist` as its output directory, so `src/index.ts` compiles to `dist/index.js`. Keep the clone and its installed dependencies in place after registering the absolute path.
-
-### 3. Register the server
-
-In the same PowerShell window, register the local stdio command.
-
-```powershell
 codex mcp add github-devtools -- node "$serverPath"
+codex mcp list
 ```
 
-Codex launches and manages the stdio process. You do not need to run `npm start` or leave a server terminal open.
+Look for `github-devtools` and the absolute path to `dist/index.js` in the listing. Keep the clone and its dependencies at that path. Codex starts the server when needed.
 
-#### Manual configuration alternative
+<details>
+<summary>Manual registration in config.toml</summary>
 
-Edit the user `config.toml`, normally at `$env:USERPROFILE\.codex\config.toml` or under `$env:CODEX_HOME` if set. Add or update the following table. Replace the example with your resolved path, using forward slashes in TOML.
-
-```powershell
-$serverPath.Replace('\', '/')
-```
+Use your local `config.toml`, normally at `$env:USERPROFILE\.codex\config.toml` or in the directory set by `$env:CODEX_HOME`. Add or update the server entry using the absolute path resolved above. Use forward slashes in the TOML path.
 
 ```toml
 [mcp_servers.github-devtools]
@@ -64,79 +43,121 @@ command = "node"
 args = ["C:/path/to/github-devtools-mcp/dist/index.js"]
 ```
 
-The Codex CLI and VS Code extension share MCP configuration on the same Codex host. In VS Code, open the Command Palette with **Ctrl+Shift+P**, run **Developer: Reload Window**, and start a new local Codex session. For the terminal, start a fresh session with `codex` and sign in if prompted. [Official Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) · [VS Code Command Palette and reload](https://code.visualstudio.com/docs/datascience/jupyter-kernel-management)
+</details>
 
-### 4. Verify the setup
+### 3. Open Codex and try a prompt
 
-| Check          | What to look for                                                                                                                                                                                                                  |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Registration   | Run `codex mcp list`. Check that `github-devtools` is enabled and the command and absolute path match step 3. This reads configuration only.                                                                                      |
-| Connection     | In a fresh interactive CLI session (run `codex`), use `/mcp` to inspect the active server and check for startup errors. Codex can defer startup until the first call, so a successful live response also confirms the connection. |
-| Tool discovery | In the session, check that the server exposes `get_repo_info`, `list_issues` and `draft_issue`.                                                                                                                                   |
-| Invocation     | Run the prompts below and check the tool activity and returned data for each call.                                                                                                                                                |
+For the terminal, start a fresh session with `codex` and sign in if prompted. For VS Code, press **Ctrl+Shift+P**, run **Developer: Reload Window**, and start a new local Codex session. The CLI and extension share MCP configuration when they use the same Codex host. [Official Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
-#### Smoke-test prompts
+Try either prompt in Codex.
 
-- Use the `github-devtools` MCP tool `get_repo_info` for `cli/cli` and show the default branch and primary language.
-- Use the `github-devtools` MCP tool `list_issues` for `cli/cli` with state `open` and limit 3. Show the returned issue numbers and titles.
-- Use the `github-devtools` MCP tool `draft_issue` for `cli/cli` with title “Improve Windows setup docs”, description “Clarify PATH setup” and acceptance criterion “Document the required executables”. Show the Markdown and the value of `created`. Expect `created: false`.
+> What’s the default branch and primary language of `cli/cli`? Show me three open issues with their numbers and titles.
 
-## Troubleshooting
+> Draft an issue for `cli/cli` titled “Clarify Windows setup.” Ask for the docs to explain how to add GitHub CLI to PATH. Include an acceptance criterion to list the required executables. Show me the draft without publishing it.
 
-| Symptom                                            | Check                                                                                                                                                                                                                                         |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A command is missing                               | Use `Get-Command git,node,npm,gh.exe,codex` to check resolution. Reopen PowerShell and fully restart VS Code after changing PATH. The server looks for native `gh.exe` in absolute PATH directories.                                          |
-| The registered script path is wrong                | From the clone, run `npm run build` and resolve `dist/index.js` again as in step 2. Update the registration if the clone moved.                                                                                                               |
-| GitHub reads fail                                  | Repeat the GitHub CLI authentication check from step 1. Check network access to GitHub and access to the requested `OWNER/REPO`. A successful local draft does not test GitHub access.                                                        |
-| Codex reports a startup or transport failure       | Check the registered `node` command, installed dependencies and script path. Review the startup error in the Codex session. The server sends startup and transport diagnostics to stderr.                                                     |
-| The server is listed but the tools are unavailable | Start a fresh local session after configuring the server. In VS Code, reload the window and check that the extension uses the same Codex host as the CLI. Check whether the effective configuration disables the server or filters its tools. |
+The first prompt checks GitHub connectivity. The second returns Markdown with `created: false`. If the tools are unavailable, see [troubleshooting](#troubleshooting).
 
 ## Enable approved GitHub writes
 
-Writes are disabled by default. The four write tools remain discoverable and return a tool error if policy blocks them. Use a test repository you control for live acceptance. GitHub CLI must be authenticated as a user who can perform the approved operation there.
+This setup is optional and only needed once per local key and Codex configuration. Writes are disabled by default. For your first live run, choose a test repository you control and confirm your GitHub CLI account can create issues or draft PRs there.
 
-| Write tool                      | Exact input                                      | Success result                                           |
-| ------------------------------- | ------------------------------------------------ | -------------------------------------------------------- |
-| `prepare_issue_creation`        | `repo`, `title`, `body`, optional `labels` array | `proposalId`, `expiresAt`, normalized `action`, `status` |
-| `prepare_pull_request_creation` | `repo`, `title`, `body`, `base`, `head`          | Same proposal fields plus `draft: true`                  |
-| `create_issue`                  | `proposalId`                                     | `repo`, `url`, `number`                                  |
-| `create_pull_request`           | `proposalId`                                     | `repo`, `url`, `number`, `draft: true`                   |
+1. In a **separate interactive PowerShell window outside Codex**, open the built clone and initialize your approval key.
 
-All inputs are strict objects. Titles are trimmed and limited to 256 characters. Bodies must be nonblank and are limited to 32,768 UTF-16 code units. Issues support up to 10 distinct existing labels of up to 50 characters without commas, quotes or slashes. PRs require distinct, case-sensitive remote branch names of up to 200 characters, using letters, digits, underscores, hyphens, dots and slashes. They cannot be fork-qualified or full refs.
+   ```powershell
+   npm run approve -- --init
+   ```
 
-### Configure from PowerShell
+   Choose a strong, unique passphrase of 20 to 256 characters. The command prints the **public key**. The encrypted private key and approval records stay in `$env:USERPROFILE\.github-devtools-mcp`. Keep this state out of the clone. Keep the passphrase out of configuration, shell arguments, and Codex prompts.
 
-1. From the clone, run `npm run build`. In a separate interactive PowerShell window outside Codex, run `npm run approve -- --init` once as the same OS user. Choose a strong unique passphrase of 20 to 256 characters. The command prints the **public** key. The encrypted private key and approval records stay in `$env:USERPROFILE\.github-devtools-mcp`. Keep this state out of the clone.
-2. In your local Codex `config.toml`, keep the server command from step 3 of the Windows setup and add or update this table. Replace the example repository and public key. The same section also applies if you registered with `codex mcp add`.
+2. Add or update this table in your local `config.toml`, keeping the server registration. Replace the example repository and paste the public key printed by the approval command.
 
-```toml
-[mcp_servers.github-devtools.env]
-GITHUB_DEVTOOLS_WRITES = "1"
-GITHUB_DEVTOOLS_WRITE_REPOS = "your-account/your-test-repo"
-GITHUB_DEVTOOLS_APPROVAL_PUBLIC_KEY = "PASTE_PUBLIC_KEY_FROM_INIT"
-```
+   ```toml
+   [mcp_servers.github-devtools.env]
+   GITHUB_DEVTOOLS_WRITES = "1"
+   GITHUB_DEVTOOLS_WRITE_REPOS = "your-account/your-test-repo"
+   GITHUB_DEVTOOLS_APPROVAL_PUBLIC_KEY = "PASTE_PUBLIC_KEY_FROM_INIT"
+   ```
 
-`GITHUB_DEVTOOLS_WRITES` defaults to `0`. The repo list and public key default to unset, and both are required to enable writes. The list accepts up to 64 comma-separated `OWNER/REPO` entries, matched case-insensitively. Hosts, wildcards and implicit current-repo access are rejected. Keep the passphrase out of config, shell arguments and Codex prompts.
+   Enabling writes requires both the public key and an explicit allowlist. Use up to 64 comma-separated `OWNER/REPO` entries. Matching is case-insensitive. Hosts, wildcards, and implicit current-repository access are rejected.
 
-3. Exit and relaunch the Codex CLI or reload the VS Code window and start a new local Codex session. Apply the same restart after setting `GITHUB_DEVTOOLS_WRITES = "0"` to disable writes. Close other sessions still using the enabled configuration.
+3. Exit and relaunch the Codex CLI, or reload the VS Code window and start a new local Codex session. To disable writes, set `GITHUB_DEVTOOLS_WRITES = "0"` and close any sessions still using the enabled configuration before starting a fresh one.
 
-### Prepare, approve and execute
+## Everyday usage
 
-1. Ask Codex to call `prepare_issue_creation` with `{"repo":"your-account/your-test-repo","title":"MCP write smoke test","body":"Testing approved issue creation."}`. For a PR use `prepare_pull_request_creation` with `{"repo":"your-account/your-test-repo","title":"MCP draft PR smoke test","body":"Testing approved draft creation.","base":"main","head":"feature/smoke-test"}`. Substitute two existing remote branches with at least one head commit ahead of base and no open PR for that pair.
-2. Verify that GitHub has no new issue or PR for the proposal. Copy its ID. In the separate PowerShell window, from the project directory, run the following. Review the exact payload displayed by the local command before typing `APPROVE` and entering the passphrase. Approvals expire 10 minutes after preparation.
+Name the repository as `OWNER/REPO` whenever you ask Codex to read it, draft an issue locally, or prepare a write. For the examples below, replace `your-account/your-test-repo` with an allowlisted test repository.
+
+### Create an issue
+
+1. In Codex, ask it to prepare the issue.
+
+   > Prepare an issue for `your-account/your-test-repo` titled “Document Windows prerequisites.” In the body, ask for instructions on installing Node.js and GitHub CLI and checking PATH. Show me the proposal ID and wait for my local approval.
+
+2. GitHub is unchanged at this point. Use the proposal ID to [review and approve the issue in PowerShell](#approve-in-powershell).
+3. Return to Codex and paste the same ID in your follow-up.
+
+   > I approved proposal YOUR_PROPOSAL_ID in PowerShell. Create the issue from that proposal and give me the GitHub link.
+
+4. Open the link and check the repository, title, and body. If you requested existing labels, check those too.
+
+### Open a draft pull request
+
+Choose two distinct branches that already exist on GitHub in the same repository. The head branch needs at least one commit ahead of the base, and the pair must have no open PR. Use plain branch names. This workflow uses the existing remote branches and always opens a draft.
+
+1. In Codex, ask it to prepare the draft using your actual branch names.
+
+   > Prepare a draft pull request in `your-account/your-test-repo` from `feature/windows-docs` into `main`. Title it “Document Windows prerequisites.” In the description, say that it adds setup steps for Node.js and GitHub CLI. Show me the proposal ID and wait for my local approval.
+
+2. GitHub is unchanged at this point. Use the proposal ID to [review and approve the draft PR in PowerShell](#approve-in-powershell).
+3. Return to Codex and paste the same ID in your follow-up.
+
+   > I approved proposal YOUR_PROPOSAL_ID in PowerShell. Open the draft pull request from that proposal and give me the GitHub link.
+
+4. Open the link and confirm the repository, title, description, base and head branches, and draft status.
+
+### Approve in PowerShell
+
+In the separate interactive PowerShell window, run this from the built clone, replacing `YOUR_PROPOSAL_ID` with the ID Codex returned.
 
 ```powershell
-$proposalId = Read-Host 'Paste the proposal ID'
-npm run approve -- $proposalId
+npm run approve -- YOUR_PROPOSAL_ID
 ```
 
-3. Ask Codex to call `create_issue` or `create_pull_request` with `{"proposalId":"<the same ID>"}`. Open the returned URL in GitHub and check the repository, title and body. For a PR also check the branch pair and draft status. For example, an issue result is `{"repo":"your-account/your-test-repo","url":"https://github.com/your-account/your-test-repo/issues/42","number":42}`.
-4. Retry the same ID to confirm it is rejected. Disable writes and confirm a fresh session rejects a new proposal with `GitHub writes are disabled.` An unapproved ID returns `Proposal has no valid local approval or has already been used.` For edits, prepare and approve a fresh proposal. Check GitHub before attempting any new write after a timeout or unclear outcome.
+Review the exact repository and payload shown. If they match what you intend to publish, type `APPROVE` and enter your passphrase at the hidden prompt. Then return to Codex to execute that same proposal. Approval in chat alone cannot authorize a write.
 
-See [security](docs/security.md) for approval storage, threats and recovery and the GitHub CLI references for [issue creation](https://cli.github.com/manual/gh_issue_create) and [PR creation](https://cli.github.com/manual/gh_pr_create).
+A proposal expires **10 minutes after preparation**. Each approval permits one attempt, including an attempt that fails a GitHub preflight check. Changes require a fresh proposal and approval. If a request times out or the outcome is unclear, check GitHub before preparing a replacement. The server never retries creation automatically, and repository or branch state can change between the preflight checks and creation. [Security and recovery](docs/security.md)
+
+For manual acceptance in a test repository, confirm on GitHub that preparation alone creates nothing. Check that execution fails before signing, that each used ID is rejected on replay, and that a fresh Codex session rejects new proposals after writes are disabled. See [verification status](docs/progress.md) for completed and outstanding checks.
+
+## Troubleshooting
+
+| Symptom                                  | What to check                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| PowerShell cannot find a command         | Run `Get-Command git,node,npm,gh.exe,codex`. Open a fresh PowerShell window and fully restart VS Code after changing PATH.                                                                                                                                                                                         |
+| Codex lists the server but cannot use it | `codex mcp list` confirms registration. In a fresh interactive CLI session, use `/mcp` to inspect the connection. In VS Code, reload the window and check that it uses the same local Codex host. If the clone moved, rebuild and update the absolute script path. Startup and transport diagnostics go to stderr. |
+| GitHub access fails                      | Check GitHub CLI login, network access, and permissions on the named repository. A successful local draft checks only the local server.                                                                                                                                                                            |
+| Codex rejects a write                    | Check that writes are enabled in the current session, the repository is allowlisted, and the exact proposal ID is signed, unexpired, and unused.                                                                                                                                                                   |
+
+Keep GitHub credentials in GitHub CLI’s credential management and its configuration directory private. Review Codex CLI JSON event output before sharing it, since it can contain tool arguments and private repository data. Use a trusted GitHub CLI installation and keep local approval files and Codex configuration under your control. [Security model](docs/security.md)
+
+## Tool Reference
+
+For developers integrating directly with the MCP server, the examples below show the JSON arguments for each tool. The prepare tools return a proposal ID, expiry, normalized action, and status. PR preparation also returns `draft: true`. Use the returned ID for execution after signing.
+
+| Tool                            | Example arguments                                                                                                                                                                 | Result                                                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `get_repo_info`                 | `{"repo":"cli/cli"}`                                                                                                                                                              | Repository identity, URL, description, visibility, privacy, default branch, primary language, and archive status. |
+| `list_issues`                   | `{"repo":"cli/cli","state":"open","limit":3}`                                                                                                                                     | Issue numbers, titles, states, URLs, labels, and available timestamps.                                            |
+| `draft_issue`                   | `{"repo":"cli/cli","title":"Clarify Windows setup","description":"Explain how to configure PATH.","acceptanceCriteria":["List required executables"],"labels":["documentation"]}` | Local Markdown draft with `created: false`.                                                                       |
+| `prepare_issue_creation`        | `{"repo":"your-account/your-test-repo","title":"Document Windows prerequisites","body":"List Node.js and GitHub CLI setup steps.","labels":["documentation"]}`                    | Issue proposal for local approval.                                                                                |
+| `prepare_pull_request_creation` | `{"repo":"your-account/your-test-repo","title":"Document Windows prerequisites","body":"Adds Windows setup steps.","base":"main","head":"feature/windows-docs"}`                  | Draft PR proposal for local approval.                                                                             |
+| `create_issue`                  | `{"proposalId":"0123456789abcdef0123456789abcdef0123456789abcdef"}`                                                                                                               | Repository, issue URL, and issue number.                                                                          |
+| `create_pull_request`           | `{"proposalId":"0123456789abcdef0123456789abcdef0123456789abcdef"}`                                                                                                               | Repository, PR URL, PR number, and `draft: true`.                                                                 |
+
+- Arguments are strict objects. Execution takes only the proposal ID and uses the repository and payload in the signed proposal.
+- Issue listing defaults to 20 open issues. The supported states are `open`, `closed`, and `all`, and the limit is 1–100.
+- Local drafting accepts optional `acceptanceCriteria` and `labels`. Write titles are trimmed and limited to 256 characters. Write bodies must be nonblank and are limited to 32,768 UTF-16 code units.
+- Issue creation accepts up to 10 distinct existing labels of up to 50 characters each, without commas, quotes, or slashes. Draft PR creation takes case-sensitive remote branch names of up to 200 characters using letters, digits, underscores, hyphens, dots, and slashes. Full refs and fork-qualified names are rejected.
 
 ## Development
 
-Run `npm run check` for type checking, linting, formatting verification, tests and compilation. Use `npm run dev` for source-mode stdio, `npm start` for compiled stdio, `npm run test:watch` for watch mode and `npm run format` to apply formatting.
-
-The MCP factory delegates reads to a response-validating GitHub service and the draft to a deterministic local formatter. The process layer uses a native executable, fixed command shapes, timeouts and bounded output. The original three tools preserve GitHub state. See [architecture](docs/architecture.md), [security](docs/security.md), [roadmap](docs/roadmap.md) and [progress](docs/progress.md).
+Run `npm run check` for type checking, lint, formatting verification, tests, and compilation. The test suite uses mocks for GitHub writes. See [architecture](docs/architecture.md), [security](docs/security.md), [roadmap](docs/roadmap.md), and [progress](docs/progress.md).
