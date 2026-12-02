@@ -3,6 +3,7 @@ import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runCommand } from '../src/process/run-command.js';
+import { CommandOutputLimitError } from '../src/errors/app-error.js';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('node:fs', async (importOriginal) => ({
@@ -108,10 +109,21 @@ it.each(['stdout', 'stderr'] as const)(
     });
     child[stream].write('éé');
     child.emit('close', null);
-    await expect(result).rejects.toThrow('exceeded the output limit');
+    await expect(result).rejects.toThrow(CommandOutputLimitError);
     expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
   },
 );
+
+it('maps missing pull request diagnostics to a fixed error', async () => {
+  const result = runCommand(['pr', 'view', '12', '--repo', 'github.com/a/b']);
+  child.stderr.write(
+    'GraphQL: Could not resolve to a PullRequest with the number of 12. (secret=example)',
+  );
+  child.emit('close', 1);
+  await expect(result).rejects.toThrow(
+    new Error('Pull request not found or inaccessible.'),
+  );
+});
 
 it('terminates on timeout and handles a subsequent close', async () => {
   vi.useFakeTimers();

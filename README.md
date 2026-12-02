@@ -1,6 +1,6 @@
 # GitHub DevTools MCP
 
-Work with GitHub from Codex using plain English. Ask about a repository, scan open issues, draft an issue locally, or prepare an issue or draft pull request to publish after you approve it.
+Work with GitHub from Codex using plain English. Inspect a pull request, investigate a failing GitHub Actions run, or get a snapshot of recent repository activity. You can also draft an issue locally or prepare an issue or draft pull request to publish after you approve it.
 
 You describe the task and name the repository. Codex selects the appropriate MCP tool and constructs its parameters from your request. You can start with the examples below and leave tool names and JSON to the [Tool Reference](#tool-reference).
 
@@ -56,6 +56,22 @@ Try either prompt in Codex.
 > Draft an issue for `cli/cli` titled “Clarify Windows setup.” Ask for the docs to explain how to add GitHub CLI to PATH. Include an acceptance criterion to list the required executables. Show me the draft without publishing it.
 
 The first prompt checks GitHub connectivity. The second returns Markdown with `created: false`. If the tools are unavailable, see [troubleshooting](#troubleshooting).
+
+## Inspect pull requests and CI
+
+These workflows use the GitHub access of your signed-in GitHub CLI account. They work with writes disabled and require no approval setup. The server returns structured GitHub data and bounded excerpts. Codex interprets the evidence and explains it to you.
+
+Replace the repository, PR number, and run ID with values you can access. You can get a real run ID from the workflow list or the GitHub Actions run URL.
+
+> For pull request #123 in `your-account/your-test-repo`, summarize its review decision, mergeability, and CI checks. Link to any checks that need attention.
+
+> Show the five latest GitHub Actions runs on `main` in `your-account/your-test-repo`, with their status, conclusion, run ID, and link.
+
+> Investigate GitHub Actions run 123456789 in `your-account/your-test-repo`. Identify failed jobs and steps, quote the relevant log evidence, and tell me if any logs are missing. Keep this investigation read-only.
+
+> Give me a snapshot of `your-account/your-test-repo` with recent open issues and pull requests, plus failed or pending runs in the recent Actions sample. Point out any data you could not retrieve.
+
+PR descriptions are capped at 4,096 characters and the returned check list at 30. Log excerpts can be missing, incomplete, or truncated. An investigation does not rerun CI or apply fixes. Review remote content before acting on it, and avoid sharing logs or Codex output that may contain confidential values. The repository snapshot samples up to five items per list, so its counts describe the sample. An empty Actions result can mean there are no visible runs. A query error is reported alongside the available sections. [Security and limits](docs/security.md)
 
 ## Enable approved GitHub writes
 
@@ -148,6 +164,10 @@ For developers integrating directly with the MCP server, the examples below show
 | `get_repo_info`                 | `{"repo":"cli/cli"}`                                                                                                                                                              | Repository identity, URL, description, visibility, privacy, default branch, primary language, and archive status. |
 | `list_issues`                   | `{"repo":"cli/cli","state":"open","limit":3}`                                                                                                                                     | Issue numbers, titles, states, URLs, labels, and available timestamps.                                            |
 | `draft_issue`                   | `{"repo":"cli/cli","title":"Clarify Windows setup","description":"Explain how to configure PATH.","acceptanceCriteria":["List required executables"],"labels":["documentation"]}` | Local Markdown draft with `created: false`.                                                                       |
+| `get_pull_request`              | `{"repo":"your-account/your-test-repo","number":123}`                                                                                                                             | PR details, mergeability, review decision, and CI checks.                                                         |
+| `list_workflow_runs`            | `{"repo":"your-account/your-test-repo","branch":"main","limit":5}`                                                                                                                | Recent Actions runs with IDs, states, conclusions, and links.                                                     |
+| `investigate_workflow_failure`  | `{"repo":"your-account/your-test-repo","runId":123456789}`                                                                                                                        | Run metadata, failed jobs and steps, and bounded failure excerpts when available.                                 |
+| `get_repository_health`         | `{"repo":"your-account/your-test-repo"}`                                                                                                                                          | Repository metadata, recent activity samples, CI counts, and any section errors.                                  |
 | `prepare_issue_creation`        | `{"repo":"your-account/your-test-repo","title":"Document Windows prerequisites","body":"List Node.js and GitHub CLI setup steps.","labels":["documentation"]}`                    | Issue proposal for local approval.                                                                                |
 | `prepare_pull_request_creation` | `{"repo":"your-account/your-test-repo","title":"Document Windows prerequisites","body":"Adds Windows setup steps.","base":"main","head":"feature/windows-docs"}`                  | Draft PR proposal for local approval.                                                                             |
 | `create_issue`                  | `{"proposalId":"0123456789abcdef0123456789abcdef0123456789abcdef"}`                                                                                                               | Repository, issue URL, and issue number.                                                                          |
@@ -155,9 +175,22 @@ For developers integrating directly with the MCP server, the examples below show
 
 - Arguments are strict objects. Execution takes only the proposal ID and uses the repository and payload in the signed proposal.
 - Issue listing defaults to 20 open issues. The supported states are `open`, `closed`, and `all`, and the limit is 1–100.
+- Workflow listing defaults to 10 runs and accepts 1–20. Optional filters are a plain branch name and a GitHub CLI run status or conclusion, such as `in_progress` or `failure`. [GitHub CLI run filters](https://cli.github.com/manual/gh_run_list)
 - Local drafting accepts optional `acceptanceCriteria` and `labels`. Write titles are trimmed and limited to 256 characters. Write bodies must be nonblank and are limited to 32,768 UTF-16 code units.
 - Issue creation accepts up to 10 distinct existing labels of up to 50 characters each, without commas, quotes, or slashes. Draft PR creation takes case-sensitive remote branch names of up to 200 characters using letters, digits, underscores, hyphens, dots, and slashes. Full refs and fork-qualified names are rejected.
 
 ## Development
 
 Run `npm run check` for type checking, lint, formatting verification, tests, and compilation. The test suite uses mocks for GitHub writes. See [architecture](docs/architecture.md), [security](docs/security.md), [roadmap](docs/roadmap.md), and [progress](docs/progress.md).
+
+To verify the developer workflows live on Windows, run the following from the clone. If the server is already registered for this clone, keep the existing registration and just rebuild. Open a fresh Codex session after the build.
+
+```powershell
+gh auth status --hostname github.com
+npm ci
+npm run build
+$serverPath = (Resolve-Path .\dist\index.js -ErrorAction Stop).Path
+codex mcp list
+```
+
+If the server is missing, run `codex mcp add github-devtools -- node "$serverPath"`. Then run `codex`, use `/mcp` in the interactive session, and try the [four read-only prompts](#inspect-pull-requests-and-ci). In VS Code, reload the window and start a fresh local Codex session. Compare the responses with GitHub, including a failed run with available logs and a successful, pending, or cancelled run. The local test results and live acceptance status are recorded in [progress](docs/progress.md).
