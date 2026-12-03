@@ -218,6 +218,16 @@ A proposal expires **10 minutes after preparation**. Each approval permits one a
 
 For manual acceptance in a test repository, confirm on GitHub that preparation alone creates nothing. Check that execution fails before signing, that each used ID is rejected on replay, and that a fresh Codex session rejects new proposals after writes are disabled. See [verification status](docs/progress.md) for completed and outstanding checks.
 
+## Create an issue with local approval
+
+With Milestone 02, issue creation requires writes to be enabled for the target repository and a local approval key to be configured. In Codex, start with a prompt like this.
+
+> Prepare an issue for `your-account/your-repo` titled “Clarify Windows setup”. Include a description and acceptance criteria for documenting the required executables. Show me the proposed issue and proposal ID.
+
+Codex uses `prepare_issue_creation` to stage the issue locally. In a separate PowerShell window, run `npm run approve -- <proposal-id>` from the project directory, replacing `<proposal-id>` with the returned ID. Review the repository, title and body before typing `APPROVE` and entering your passphrase in that window.
+
+After signing, tell Codex “Use `create_issue` with proposal ID `<proposal-id>` and return the issue URL.” The approval is single-use and expires ten minutes after preparation. If you want to edit the issue, prepare and approve a fresh proposal.
+
 ## Troubleshooting
 
 | Symptom                                                   | What to check                                                                                                                                                                                                                                                                        |
